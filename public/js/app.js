@@ -278,7 +278,7 @@ async function iniciar() {
   }
   document.querySelectorAll('[data-e="nombre"]').forEach(n => n.textContent = E.nombre);
   $('bldSub').textContent = `${E.apartamentos} apartamentos · ${E.ciudad}`;
-  $('adminName').textContent = E.administracion;
+  $('adminName').textContent = U.nombre;
   fromHash();
 }
 async function salir() {
