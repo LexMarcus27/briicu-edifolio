@@ -1,11 +1,11 @@
 /* Edifolio — lógica de la interfaz.
    Vista de administración (computador) y vista del consejo (celular).
-   La vista se elige según el ancho de pantalla; un enlace con #admin-… o
-   #consejero-… la fuerza. */
+   Los datos vienen de la API (/api/expediente). Los consejeros solo ven la vista
+   del consejo; para la administración se elige según el ancho de pantalla, y un
+   enlace con #admin-… o #consejero-… la fuerza. */
 (() => {
-const D = window.EDIFOLIO_DATOS;
-const E = D.edificio, A = D.activos, P = D.plan;
-let H = D.historial.slice();
+// U: usuario, E: edificio, A: activos, H: historial, P: plan, V: vencimientos, I: informe
+let U = null, E, A, H, P, V, I;
 
 const ST = { u: ['Urgente', 'u', '#D64933'], r: ['Revisar', 'r', '#E5A100'], b: ['Bien', 'b', '#2E9B6A'] };
 const MO = ['ene.', 'feb.', 'mar.', 'abr.', 'may.', 'jun.', 'jul.', 'ago.', 'sep.', 'oct.', 'nov.', 'dic.'];
@@ -22,7 +22,7 @@ const lower1 = s => s.charAt(0).toLowerCase() + s.slice(1);
 
 /* Fechas */
 const parse = iso => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d); };
-const fmt = iso => { const d = parse(iso); return `${d.getDate()} ${MO[d.getMonth()]} ${d.getFullYear()}`; };
+const fmt = iso => { if (!iso) return '—'; const d = parse(iso); return `${d.getDate()} ${MO[d.getMonth()]} ${d.getFullYear()}`; };
 const hoyISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const dias = iso => Math.round((parse(iso) - parse(hoyISO())) / 864e5);
 const faltan = iso => { const n = dias(iso); return n > 1 ? `faltan ${n} días` : n === 1 ? 'es mañana' : n === 0 ? 'es hoy' : `fue hace ${-n} día${n === -1 ? '' : 's'}`; };
@@ -43,12 +43,12 @@ function proximosMantenimientos() {
 }
 function alertas() {
   const out = [];
-  D.vencimientos.forEach(v => out.push([dias(v.fecha) <= 60 ? 'var(--r)' : '#E5A100', `${v.titulo} vence el ${fmt(v.fecha)}`, v.accion]));
+  V.forEach(v => out.push([dias(v.fecha) <= 60 ? 'var(--r)' : '#E5A100', `${v.titulo} vence el ${fmt(v.fecha)}`, v.accion]));
   proximosMantenimientos().forEach(a => out.push(['#E5A100', `Mantenimiento de ${lower1(a.nombre)} ${enDias(a.mantenimiento)}`, `${a.responsable} · ${fmt(a.mantenimiento)}`]));
   const pd = pendientes();
   if (pd.length) out.push(['#E5A100', `${pd.length} soporte${pd.length > 1 ? 's' : ''} pendiente${pd.length > 1 ? 's' : ''}`, pd.map(h => `${h.soporte} de ${lower1(h.tipo)}`).join(' · ')]);
   const cub = cubiertasPorFondo();
-  out.push(['var(--p)', 'Fondo de imprevistos: ' + cop(E.fondoImprevistos), cub.length ? `Cubre ${cub.length > 1 ? 'las prioridades' : 'la prioridad'} ${lista(cub)} del plan` : 'No alcanza para las prioridades del plan']);
+  out.push(['var(--p)', 'Fondo de imprevistos: ' + cop(E.fondoImprevistos), !P.length ? 'El plan aún no tiene prioridades' : cub.length ? `Cubre ${cub.length > 1 ? 'las prioridades' : 'la prioridad'} ${lista(cub)} del plan` : 'No alcanza para las prioridades del plan']);
   return out;
 }
 const alertaHTML = a => `<div class="al"><i style="background:${a[0]}"></i><div>${esc(a[1])}<small>${esc(a[2])}</small></div></div>`;
@@ -76,19 +76,47 @@ function qr() {
 const SCR = [['panel', 'Panel'], ['activos', 'Fichas técnicas'], ['historial', 'Historial técnico'], ['plan', 'Plan de inversión'], ['informe', 'Informe para la asamblea']];
 const CT = [['inicio', 'Inicio'], ['activos', 'Activos'], ['informe', 'Informe']];
 const movil = window.matchMedia('(max-width: 760px)');
-let view = 'admin', scr = 'panel', sel = A[0].id, filt = 'todos', shared = false, cTab = 'inicio', cAsset = null, reviewed = false;
+let view = 'admin', scr = 'panel', sel = null, filt = 'todos', cTab = 'inicio', cAsset = null;
+
+/* API */
+async function api(metodo, ruta, cuerpo) {
+  let r;
+  try {
+    r = await fetch('/api' + ruta, cuerpo
+      ? { method: metodo, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) }
+      : { method: metodo });
+  } catch { throw new Error('No hay conexión con el servidor.'); }
+  if (r.status === 204) return null;
+  const d = await r.json().catch(() => null);
+  if (!r.ok || !d) throw Object.assign(new Error((d && d.error) || 'El servidor no está disponible. Intenta de nuevo.'), { estado: r.status });
+  return d;
+}
+function recibir(d) {
+  U = d.usuario; E = d.edificio; A = d.activos; H = d.historial; P = d.plan; V = d.vencimientos; I = d.informe;
+  if (!A.some(a => a.id === sel)) sel = A.length ? A[0].id : null;
+}
+/* Envía un cambio y recibe el expediente actualizado. Devuelve true si se guardó. */
+let ocupado = false;
+async function guardar(metodo, ruta, cuerpo) {
+  if (ocupado) return false;
+  ocupado = true;
+  try { recibir(await api(metodo, ruta, cuerpo)); return true; }
+  catch (e) { if (e.estado === 401) mostrarIngreso('Tu sesión terminó. Ingresa de nuevo.'); else toast(e.message); return false; }
+  finally { ocupado = false; }
+}
 
 /* ---------- Administración ---------- */
 const head = (t, sub, btn) => `<div class="hd"><div><h1>${t}</h1><p>${sub}</p></div>${btn || ''}</div>`;
 const S = {
   panel() {
-    return head('Panel del edificio', `Próxima asamblea: ${fmt(E.asamblea.fecha)} · ${faltan(E.asamblea.fecha)}`, '<button class="btn" data-go="informe">Preparar informe</button>') +
+    return head('Panel del edificio', E.asamblea ? `Próxima asamblea: ${fmt(E.asamblea.fecha)} · ${faltan(E.asamblea.fecha)}` : 'Sin asamblea programada', '<button class="btn" data-go="informe">Preparar informe</button>') +
     `<div class="grid k4">${[[A.length, 'activos con ficha técnica'], [cnt('u'), cnt('u') === 1 ? 'requiere atención urgente' : 'requieren atención urgente', 'var(--r)'], [cnt('r'), 'por revisar', '#9A6B00'], [H.length, 'intervenciones documentadas']]
       .map(k => `<div class="card kpi"><b style="color:${k[2] || 'var(--ink)'}">${k[0]}</b><span>${k[1]}</span></div>`).join('')}</div>
     <div class="grid two"><div class="card"><h3>Estado de los activos</h3><div class="scroll"><table class="stack"><thead><tr><th>Activo</th><th>Estado</th><th>Última intervención</th><th>Próximo paso</th></tr></thead><tbody>${A.map(a => `<tr class="click" data-asset="${a.id}"><td data-l="Activo"><b>${esc(a.nombre)}</b></td><td data-l="Estado">${st(a.estado)}</td><td data-l="Última" class="nw">${fmt(a.ultima)}</td><td data-l="Próximo">${esc(a.proximo)}</td></tr>`).join('')}</tbody></table></div></div>
     <div class="card"><h3>Alertas</h3>${alertas().map(alertaHTML).join('')}</div></div>`;
   },
   activos() {
+    if (!sel) return head('Fichas técnicas', 'El edificio aún no tiene activos registrados');
     const a = act(sel); const hs = H.filter(h => h.activo === sel);
     return head('Fichas técnicas', 'Inventario y condición de los activos revisados', '<button class="btn" id="reg">Registrar intervención</button>') +
     `<div class="fl"><div class="list">${A.map(x => `<button data-sel="${x.id}" aria-pressed="${x.id === sel}"><span>${esc(x.nombre)}</span>${st(x.estado)}</button>`).join('')}</div>
@@ -109,15 +137,15 @@ const S = {
     return head('Plan de inversión', 'Prioridades y costos estimados para la asamblea') +
     `<div class="grid two" style="margin-top:0"><div class="card"><h3>Prioridades</h3>${P.map((p, i) => { const a = act(p.activo); return `<div class="pr"><span class="n" style="background:${ST[a.estado][2]}">${i + 1}</span><div><b>${esc(a.nombre)}</b> · ${esc(p.titulo)}<div class="note" style="margin:2px 0 0">${esc(p.plazo)} · ${esc(p.fuente)}</div><div class="bart"><i style="width:${p.costo / mx * 100}%;background:${ST[a.estado][2]}"></i></div></div><div class="money">${cop(p.costo)}<small>estimado</small></div></div>`; }).join('')}</div>
     <div class="card"><h3>Cómo se financia</h3><div class="kpi"><b>${cop(tot)}</b><span>total estimado del plan</span></div>
-    <div class="meter"><i style="width:${fd / tot * 100}%;background:var(--g)"></i><i style="width:${(tot - fd) / tot * 100}%;background:var(--o)"></i></div>
+    <div class="meter"><i style="width:${fd / (tot || 1) * 100}%;background:var(--g)"></i><i style="width:${(tot - fd) / (tot || 1) * 100}%;background:var(--o)"></i></div>
     <div class="leg"><span style="--c:var(--g)">Fondo de imprevistos: ${cop(fd)}</span><span style="--c:var(--o)">Por decidir: ${cop(tot - fd)}</span></div>
     <p class="note">Saldo del fondo: ${cop(E.fondoImprevistos)}. La Ley 675 de 2001 (art. 35) exige que el fondo reciba al menos el 1% del presupuesto anual: ${cop(E.presupuestoAnual * .01)} sobre ${cop(E.presupuestoAnual)}.</p>
     <p class="note">Costos estimados a partir del diagnóstico; se confirman con cotizaciones.</p></div></div>`;
   },
   informe() {
     const tot = total(), cub = cubiertasPorFondo(), resto = P.map((p, i) => i + 1).filter(n => !cub.includes(n));
-    return head('Informe para la asamblea', 'Una página para proyectar y compartir con el consejo', `<button class="btn${shared ? ' done' : ''}" id="share">${shared ? 'Compartido con el consejo' : 'Compartir con el consejo'}</button>`) +
-    `<div class="paper"><header><div><b style="font-size:19px">Informe técnico · ${esc(E.nombre)}</b><div class="note" style="margin:2px 0 0">${esc(E.asamblea.tipo)} · ${fmt(E.asamblea.fecha)}</div></div><img src="img/edifolio-logo.png" alt="Edifolio"></header>
+    return head('Informe para la asamblea', 'Una página para proyectar y compartir con el consejo', E.asamblea && `<button class="btn${I.compartido ? ' done' : ''}" id="share"${I.compartido ? ' disabled' : ''}>${I.compartido ? `Compartido · ${I.revisiones} de ${E.consejeros} lo revisaron` : 'Compartir con el consejo'}</button>`) +
+    `<div class="paper"><header><div><b style="font-size:19px">Informe técnico · ${esc(E.nombre)}</b><div class="note" style="margin:2px 0 0">${E.asamblea ? `${esc(E.asamblea.tipo)} · ${fmt(E.asamblea.fecha)}` : 'Sin asamblea programada'}</div></div><img src="img/edifolio-logo.png" alt="Edifolio"></header>
     <p style="margin:0">De ${A.length} activos revisados, ${cnt('u')} ${cnt('u') === 1 ? 'requiere' : 'requieren'} atención urgente y ${cnt('r')} ${cnt('r') === 1 ? 'debe' : 'deben'} revisarse.${cub.length ? ` ${cub.length > 1 ? 'Las prioridades' : 'La prioridad'} ${lista(cub)} ${cub.length > 1 ? 'caben' : 'cabe'} en el fondo de imprevistos` : ''}${resto.length ? `; ${resto.length > 1 ? 'las' : 'la'} ${lista(resto)} ${resto.length > 1 ? 'requieren' : 'requiere'} decisión de la asamblea.` : '.'}</p>
     <h4>Estado de los activos</h4><div class="sum">${['u', 'r', 'b'].map(s => `<div class="${ST[s][1]}"><b>${cnt(s)}</b>${ST[s][0]}</div>`).join('')}</div>
     <h4>Prioridades propuestas</h4><table class="stack"><thead><tr><th>#</th><th>Activo e intervención</th><th>Plazo</th><th>Costo estimado</th></tr></thead><tbody>${P.map((p, i) => `<tr><td data-l="#">${i + 1}</td><td data-l="Intervención"><b>${esc(an(p.activo))}</b> · ${esc(p.titulo)}</td><td data-l="Plazo">${esc(p.plazo)}</td><td data-l="Costo" class="nw">${cop(p.costo)}</td></tr>`).join('')}<tr><td></td><td data-l=""><b>Total</b></td><td></td><td data-l="Total" class="nw"><b>${cop(tot)}</b></td></tr></tbody></table>
@@ -136,7 +164,7 @@ function ring() {
 const C = {
   inicio() {
     const mant = proximosMantenimientos();
-    return `<div class="card" style="background:var(--g);color:#fff;border:0"><div style="font-size:13px;color:#BFD8D5">Próxima asamblea</div><b style="font-size:20px">${fmt(E.asamblea.fecha)} · ${enDias(E.asamblea.fecha)}</b><div style="font-size:13px;color:#D5E6E3;margin-top:4px">${shared ? 'El informe técnico ya está listo' : 'La administración está preparando el informe'}</div></div>
+    return `<div class="card" style="background:var(--g);color:#fff;border:0"><div style="font-size:13px;color:#BFD8D5">Próxima asamblea</div><b style="font-size:20px">${E.asamblea ? `${fmt(E.asamblea.fecha)} · ${enDias(E.asamblea.fecha)}` : 'Por programar'}</b><div style="font-size:13px;color:#D5E6E3;margin-top:4px">${I.compartido ? 'El informe técnico ya está listo' : 'La administración está preparando el informe'}</div></div>
     <div class="card"><div class="ring">${ring()}<div><b>Estado del edificio</b><div style="font-size:13.5px;margin-top:4px">${['u', 'r', 'b'].map(s => `<div><span class="st ${ST[s][1]}">${cnt(s)} ${ST[s][0].toLowerCase()}</span></div>`).join('')}</div></div></div></div>
     <div class="card"><b>Prioridades para la asamblea</b>${P.map((p, i) => `<button class="mrow" data-ca="${p.activo}"><span><b>${i + 1}. ${esc(an(p.activo))}</b><br><span class="note" style="margin:0">${esc(p.titulo)}</span></span><span class="money" style="font-size:14px">${cop(p.costo)}</span></button>`).join('')}</div>
     ${mant.length ? `<div class="card">${mant.map(a => `<div class="al" style="padding:4px 0;border:0"><i style="background:#E5A100"></i><div>Mantenimiento de ${esc(lower1(a.nombre))} ${enDias(a.mantenimiento)}<small>${esc(a.responsable)} · ${fmt(a.mantenimiento)}</small></div></div>`).join('')}</div>` : ''}`;
@@ -150,11 +178,13 @@ const C = {
     return `<div class="card">${A.map(a => `<button class="mrow" data-ca="${a.id}"><b>${esc(a.nombre)}</b>${st(a.estado)}</button>`).join('')}</div>`;
   },
   informe() {
-    return `<div class="card"><b style="font-size:17px">Informe técnico para la asamblea</b><div class="note" style="margin:2px 0 10px">${esc(E.nombre)} · ${fmt(E.asamblea.fecha)}</div><div class="sum" style="grid-template-columns:repeat(3,1fr)">${['u', 'r', 'b'].map(s => `<div class="${ST[s][1]}" style="padding:8px 4px"><b style="font-size:22px">${cnt(s)}</b><span style="font-size:12px">${ST[s][0]}</span></div>`).join('')}</div>
+    return `<div class="card"><b style="font-size:17px">Informe técnico para la asamblea</b><div class="note" style="margin:2px 0 10px">${esc(E.nombre)}${E.asamblea ? ` · ${fmt(E.asamblea.fecha)}` : ''}</div><div class="sum" style="grid-template-columns:repeat(3,1fr)">${['u', 'r', 'b'].map(s => `<div class="${ST[s][1]}" style="padding:8px 4px"><b style="font-size:22px">${cnt(s)}</b><span style="font-size:12px">${ST[s][0]}</span></div>`).join('')}</div>
     ${P.map((p, i) => `<div class="mrow" style="cursor:default"><span><b>${i + 1}. ${esc(an(p.activo))}</b><br><span class="note" style="margin:0">${esc(p.fuente)}</span></span><span class="money" style="font-size:14px">${cop(p.costo)}</span></div>`).join('')}
     <div class="mrow" style="cursor:default"><b>Total estimado</b><span class="money" style="font-size:15px">${cop(total())}</span></div></div>
     <div class="card"><div class="qr">${qr()}<span style="font-size:13px">Diagnóstico firmado por ingeniera de BRIICU.<br>Hecho con Edifolio.</span></div></div>
-    <button class="btn${reviewed ? ' done' : ''}" id="rev" style="width:100%;justify-content:center">${reviewed ? 'Revisado por el consejo' : 'Confirmo que revisé el informe'}</button>`;
+    ${!E.asamblea ? '' : U.rol === 'consejero'
+      ? `<button class="btn${I.revisadoPorMi ? ' done' : ''}" id="rev" style="width:100%;justify-content:center">${I.revisadoPorMi ? 'Revisado' : 'Confirmo que revisé el informe'}</button>`
+      : `<p class="note" style="text-align:center">${I.revisiones} de ${E.consejeros} consejeros confirmaron la revisión.</p>`}`;
   }
 };
 function cons(top = true) {
@@ -166,26 +196,29 @@ function cons(top = true) {
 
 /* ---------- Navegación ---------- */
 function render() {
+  $('loginView').hidden = $('errorView').hidden = true;
   $('adminView').hidden = view !== 'admin';
   $('consView').hidden = view !== 'cons';
   document.body.classList.toggle('v-cons', view === 'cons');
   view === 'admin' ? admin() : cons();
 }
 function fromHash() {
+  if (!U) return;
   const m = location.hash.slice(1).match(/^(admin|consejero)-([a-z]+)$/);
-  if (m && m[1] === 'admin' && S[m[2]]) { view = 'admin'; scr = m[2]; }
+  if (m && m[1] === 'admin' && S[m[2]] && U.rol === 'admin') { view = 'admin'; scr = m[2]; }
   else if (m && m[1] === 'consejero' && C[m[2]]) { view = 'cons'; cTab = m[2]; cAsset = null; }
-  else view = movil.matches ? 'cons' : 'admin';
+  else view = U.rol === 'admin' && !movil.matches ? 'admin' : 'cons';
   render();
 }
 const go = h => { if (location.hash === '#' + h) fromHash(); else location.hash = h; };
 // Al cruzar el ancho de celular, pasa a la vista que corresponde al dispositivo.
-movil.addEventListener('change', () => { history.replaceState(null, '', location.pathname + location.search); fromHash(); });
+movil.addEventListener('change', () => { if (!U) return; history.replaceState(null, '', location.pathname + location.search); fromHash(); });
 
 function toast(t) { const e = $('toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), 2600); }
 
 /* Registrar intervención */
 function abrirRegistro() {
+  if (!A.length) return toast('El edificio aún no tiene activos registrados');
   const a0 = scr === 'activos' ? sel : (filt !== 'todos' ? filt : A[0].id);
   $('f-a').innerHTML = A.map(a => `<option value="${a.id}" ${a.id === a0 ? 'selected' : ''}>${esc(a.nombre)}</option>`).join('');
   $('f-d').value = hoyISO(); $('f-d').max = hoyISO();
@@ -198,34 +231,73 @@ $('f-a').addEventListener('change', () => { $('f-w').value = act($('f-a').value)
 $('f-c').onclick = cerrar;
 $('modal').addEventListener('click', e => { if (e.target.id === 'modal') cerrar(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') cerrar(); });
-$('form').addEventListener('submit', e => {
+$('form').addEventListener('submit', async e => {
   e.preventDefault();
-  const id = $('f-a').value, fecha = $('f-d').value || hoyISO();
-  H.push({ fecha, activo: id, tipo: $('f-t').value.trim() || 'Intervención', responsable: $('f-w').value.trim() || 'Responsable', soporte: $('f-s').value.trim() || 'Soporte', verificado: true });
-  H.sort((x, y) => y.fecha.localeCompare(x.fecha));
-  const a = act(id); if (fecha > a.ultima) a.ultima = fecha;
-  cerrar(); sel = id; admin(); toast('Intervención guardada en el expediente de ' + a.nombre);
+  const id = $('f-a').value;
+  if (!await guardar('POST', '/intervenciones', { activo: id, fecha: $('f-d').value, tipo: $('f-t').value, responsable: $('f-w').value, soporte: $('f-s').value })) return;
+  cerrar(); sel = id; admin(); toast('Intervención guardada en el expediente de ' + an(id));
 });
 
-document.addEventListener('click', e => {
+document.addEventListener('click', async e => {
   const t = e.target.closest('button,tr'); if (!t) return;
   if (t.dataset.go) go('admin-' + t.dataset.go);
   else if (t.dataset.asset) { sel = t.dataset.asset; go('admin-activos'); }
   else if (t.dataset.sel) { sel = t.dataset.sel; admin(); }
   else if (t.dataset.f) { filt = t.dataset.f; admin(); }
   else if (t.id === 'reg') abrirRegistro();
-  else if (t.id === 'share') { shared = true; admin(); toast(`Informe compartido con los ${E.consejeros} consejeros`); }
+  else if (t.hasAttribute('data-salir')) salir();
+  else if (t.id === 'retry') iniciar();
+  else if (t.id === 'share') { if (await guardar('POST', '/informe/compartir')) { admin(); toast(`Informe compartido con los ${E.consejeros} consejeros`); } }
   else if (t.dataset.ct) { cTab = t.dataset.ct; cAsset = null; go('consejero-' + cTab); }
   else if (t.dataset.ca) { cTab = 'activos'; cAsset = t.dataset.ca; cons(); }
   else if (t.hasAttribute('data-cb')) { cAsset = null; cons(); }
-  else if (t.id === 'rev') { reviewed = !reviewed; cons(false); if (reviewed) toast('Tu revisión quedó registrada'); }
+  else if (t.id === 'rev') { if (await guardar(I.revisadoPorMi ? 'DELETE' : 'PUT', '/informe/revision')) { cons(false); if (I.revisadoPorMi) toast('Tu revisión quedó registrada'); } }
 });
 
-/* Datos fijos del encabezado */
-document.querySelectorAll('[data-e="nombre"]').forEach(n => n.textContent = E.nombre);
-$('bldSub').textContent = `${E.apartamentos} apartamentos · ${E.ciudad}`;
-$('adminName').textContent = E.administracion;
+/* ---------- Sesión ---------- */
+function mostrarSolo(id) {
+  cerrar();
+  ['adminView', 'consView', 'loginView', 'errorView'].forEach(v => { $(v).hidden = v !== id; });
+  document.body.classList.remove('v-cons');
+  document.title = 'Edifolio';
+}
+function mostrarIngreso(mensaje = '') {
+  U = null;
+  mostrarSolo('loginView');
+  $('l-e').textContent = mensaje;
+  $('l-p').value = '';
+  $($('l-c').value ? 'l-p' : 'l-c').focus();
+}
+async function iniciar() {
+  try { recibir(await api('GET', '/expediente')); }
+  catch (e) {
+    if (e.estado === 401) return mostrarIngreso();
+    mostrarSolo('errorView');
+    $('err').textContent = e.message;
+    return;
+  }
+  document.querySelectorAll('[data-e="nombre"]').forEach(n => n.textContent = E.nombre);
+  $('bldSub').textContent = `${E.apartamentos} apartamentos · ${E.ciudad}`;
+  $('adminName').textContent = E.administracion;
+  fromHash();
+}
+async function salir() {
+  try { await api('DELETE', '/sesion'); } catch (e) { return toast(e.message); }
+  history.replaceState(null, '', location.pathname);
+  scr = 'panel'; filt = 'todos'; sel = null; cTab = 'inicio'; cAsset = null;
+  mostrarIngreso();
+}
+$('login').addEventListener('submit', async e => {
+  e.preventDefault();
+  const b = $('l-b'); b.disabled = true; $('l-e').textContent = '';
+  try {
+    await api('POST', '/sesion', { correo: $('l-c').value, clave: $('l-p').value });
+    $('l-p').value = '';
+    await iniciar();
+  } catch (err) { $('l-e').textContent = err.message; }
+  finally { b.disabled = false; }
+});
 
 window.addEventListener('hashchange', fromHash);
-fromHash();
+iniciar();
 })();
