@@ -120,6 +120,15 @@ ul.h li{margin:4px 0}
 .toast.on{opacity:1;transform:translateX(-50%)}
 body.v-cons .toast{bottom:calc(84px + env(safe-area-inset-bottom))}
 
+/* ---------- Ingreso ---------- */
+.login{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:16px;background:var(--bg)}
+.login .dlg{border:1px solid var(--ln);width:min(400px,100%)}
+.login img{width:150px;margin-bottom:14px}
+.login .btn{width:100%;justify-content:center;margin-top:8px}
+.btn:disabled{cursor:default}
+.err{color:var(--r);font-weight:600;font-size:14px;margin:12px 0 4px;min-height:21px}
+.out{border:0;background:none;color:inherit;padding:0;min-height:32px;text-decoration:underline;font-size:inherit}
+
 /* ---------- Adaptación ---------- */
 @media (prefers-reduced-motion:reduce){.toast{transition:none}}
 @media (min-width:761px){body.v-cons{background:var(--bg)}body.v-cons .con{border-left:1px solid var(--ln);border-right:1px solid var(--ln)}}

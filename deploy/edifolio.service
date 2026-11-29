@@ -1,0 +1,27 @@
+# /etc/systemd/system/edifolio.service
+[Unit]
+Description=Edifolio (API)
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+User=edifolio
+Group=edifolio
+WorkingDirectory=/var/www/edifolio
+ExecStart=/usr/bin/node server/index.js
+Restart=always
+RestartSec=3
+
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

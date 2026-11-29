@@ -12,9 +12,24 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <!-- Al cambiar CSS o JS, sube el número de ?v= para que el navegador y Cloudflare no sirvan la versión anterior. -->
-<link rel="stylesheet" href="css/app.css?v=2">
+<link rel="stylesheet" href="css/app.css?v=3">
 </head>
 <body>
+
+<!-- Ingreso -->
+<div id="loginView" class="login" hidden><form class="dlg" id="login" aria-labelledby="l-h">
+  <img src="img/edifolio-logo.png" alt="Edifolio" width="600" height="200">
+  <h3 id="l-h">Ingresa al expediente de tu edificio</h3>
+  <label for="l-c">Correo</label><input id="l-c" type="email" autocomplete="username" required>
+  <label for="l-p">Contraseña</label><input id="l-p" type="password" autocomplete="current-password" required>
+  <p class="err" id="l-e" role="alert"></p>
+  <button class="btn" id="l-b" type="submit">Ingresar</button>
+</form></div>
+<div id="errorView" class="login" hidden><div class="dlg">
+  <img src="img/edifolio-logo.png" alt="Edifolio" width="600" height="200">
+  <p id="err" role="alert"></p>
+  <button class="btn" id="retry" type="button">Reintentar</button>
+</div></div>
 
 <!-- Administración: computador -->
 <div id="adminView" class="adm" hidden>
@@ -22,7 +37,7 @@
     <img class="logo" src="img/edifolio-logo-blanco.png" alt="Edifolio" width="600" height="200">
     <div class="bld"><b data-e="nombre"></b><span id="bldSub"></span></div>
     <nav id="nav" aria-label="Secciones"></nav>
-    <div class="foot">Diagnóstico por BRIICU<br>Administración: <span id="adminName"></span></div>
+    <div class="foot">Diagnóstico por BRIICU<br>Administración: <span id="adminName"></span><br><button type="button" class="out" data-salir>Cerrar sesión</button></div>
   </aside>
   <main class="main" id="main"></main>
 </div>
@@ -31,7 +46,7 @@
 <div id="consView" class="con" hidden>
   <header class="con-h">
     <img src="img/edifolio-logo.png" alt="Edifolio" width="600" height="200">
-    <div class="bn"><b data-e="nombre"></b>Consejo de administración</div>
+    <div class="bn"><b data-e="nombre"></b>Consejo · <button type="button" class="out" data-salir>Salir</button></div>
   </header>
   <main class="con-b" id="phb"></main>
   <nav class="tabs" id="tabs" aria-label="Secciones"></nav>
@@ -41,14 +56,13 @@
   <h3 id="f-h">Registrar intervención</h3>
   <label for="f-a">Activo</label><select id="f-a"></select>
   <label for="f-d">Fecha</label><input id="f-d" type="date" required>
-  <label for="f-t">Tipo de intervención</label><input id="f-t" placeholder="Ej.: Mantenimiento preventivo" required>
-  <label for="f-w">Responsable</label><input id="f-w" placeholder="Ej.: Proveedor de bombas" required>
-  <label for="f-s">Soporte</label><input id="f-s" placeholder="Ej.: Informe de servicio">
+  <label for="f-t">Tipo de intervención</label><input id="f-t" placeholder="Ej.: Mantenimiento preventivo" maxlength="200" required>
+  <label for="f-w">Responsable</label><input id="f-w" placeholder="Ej.: Proveedor de bombas" maxlength="200" required>
+  <label for="f-s">Soporte</label><input id="f-s" placeholder="Ej.: Informe de servicio (vacío: queda pendiente)" maxlength="200">
   <div class="row"><button type="button" class="btn ghost" id="f-c">Cancelar</button><button class="btn" type="submit">Guardar en el expediente</button></div>
 </form></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="js/datos.js?v=1"></script>
-<script src="js/app.js?v=1"></script>
+<script src="js/app.js?v=2"></script>
 </body>
 </html>

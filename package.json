@@ -1,0 +1,20 @@
+{
+  "name": "edifolio",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20.12"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "db:migrar": "node scripts/migrar.js",
+    "db:cargar": "node scripts/cargar-edificio.js",
+    "usuario": "node scripts/usuario.js"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "pg": "^8.23.1"
+  }
+}
